@@ -1,0 +1,1640 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>RULECANVAS — Deterministic Decision Engine</title>
+<style>
+  :root {
+    --paper: #f5f3ee;
+    --white: #ffffff;
+    --ink: #0d0d0d;
+    --ink-soft: #262624;
+    --muted: #5a5953;
+    --rule: #c8c4ba;
+    --stage: #0d0d0d;
+    --stage-grid: #1e1e1c;
+    --stage-line: #686862;
+    --mint: #e0efe5;
+    --mint-ink: #0e4d2a;
+    --mint-line: #76c893;
+    --amber: #f6eccb;
+    --amber-ink: #664500;
+    --amber-line: #d49b1a;
+    --red: #f8dfdc;
+    --red-ink: #7f1d1d;
+    --red-line: #e05a4d;
+    --display: "Bahnschrift", "Arial Narrow", "Helvetica Neue", Arial, sans-serif;
+    --sans: "Helvetica Neue", -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif;
+    --mono: "Cascadia Mono", Consolas, "Courier New", monospace;
+    --speed: 140ms;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; border-radius: 0; }
+  html { background: var(--paper); color: var(--ink); font-size: 14px; -webkit-font-smoothing: antialiased; }
+  body { font-family: var(--sans); background: var(--paper); color: var(--ink); line-height: 1.48; min-height: 100vh; display: flex; flex-direction: column; }
+  :focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+  .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  .mono { font-family: var(--mono); }
+  .muted { color: var(--muted); font-size: 12px; }
+  .upper { text-transform: uppercase; letter-spacing: 0.08em; }
+  .num { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+  /* ---------- MASTHEAD ---------- */
+  .masthead { background: var(--white); border-bottom: 2px solid var(--ink); padding: 18px 28px 16px; display: grid; grid-template-columns: 1fr auto; align-items: end; gap: 20px; }
+  .brand-kicker { font-family: var(--mono); font-size: 11px; letter-spacing: 0.14em; text-transform: uppercase; color: var(--muted); margin-bottom: 4px; }
+  .brand-title { font-family: var(--display); font-size: clamp(34px, 5vw, 56px); font-weight: 800; line-height: 0.92; letter-spacing: -0.03em; text-transform: uppercase; color: var(--ink); }
+  .brand-sub { margin-top: 8px; font-size: 12px; color: var(--ink-soft); max-width: 580px; }
+  .masthead-meta { display: grid; grid-auto-flow: column; border: 1px solid var(--ink); background: var(--paper); }
+  .meta-cell { padding: 8px 12px; border-right: 1px solid var(--ink); display: flex; flex-direction: column; justify-content: center; min-width: 112px; }
+  .meta-cell:last-child { border-right: none; }
+  .meta-label { font-family: var(--mono); font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); margin-bottom: 2px; }
+  .meta-val { font-family: var(--mono); font-size: 11px; font-weight: 700; color: var(--ink); white-space: nowrap; }
+  .meta-val.ok { color: var(--mint-ink); }
+  .meta-val.warn { color: var(--amber-ink); }
+  .meta-val.fail { color: var(--red-ink); }
+  .masthead-actions { display: flex; align-items: stretch; }
+  .masthead-actions button {
+    border: none;
+    border-left: 1px solid var(--ink);
+    background: var(--ink);
+    color: var(--paper);
+    font-family: var(--mono);
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    padding: 0 14px;
+    cursor: pointer;
+    transition: background var(--speed) ease, color var(--speed) ease;
+  }
+  .masthead-actions button:hover { background: var(--white); color: var(--ink); }
+  /* ---------- CHAPTER NAVIGATION ---------- */
+  nav.chapters { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); background: var(--paper); border-bottom: 2px solid var(--ink); }
+  nav.chapters button {
+    border: none;
+    border-right: 1px solid var(--ink);
+    background: var(--paper);
+    color: var(--ink);
+    padding: 13px 16px;
+    text-align: left;
+    cursor: pointer;
+    display: flex;
+    align-items: baseline;
+    gap: 10px;
+    font-family: var(--mono);
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    transition: background var(--speed) ease, color var(--speed) ease;
+  }
+  nav.chapters button:last-child { border-right: none; }
+  nav.chapters button .ch-num { font-family: var(--display); font-size: 18px; font-weight: 800; line-height: 1; color: #464540; }
+  nav.chapters button:hover { background: var(--white); }
+  nav.chapters button.active { background: var(--ink); color: var(--paper); }
+  nav.chapters button.active .ch-num { color: var(--mint-line); }
+  /* ---------- WORKSPACE CONTAINER ---------- */
+  main { width: 100%; max-width: 1400px; margin: 0 auto; padding: 24px 28px 48px; flex: 1; }
+  .tab { display: none; }
+  .tab.active { display: block; }
+  .banner {
+    display: none;
+    border: 1px solid var(--ink);
+    border-left-width: 6px;
+    padding: 10px 14px;
+    margin-bottom: 18px;
+    font-family: var(--mono);
+    font-size: 12px;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+    background: var(--white);
+  }
+  .banner.show { display: flex; }
+  .banner.ok { background: var(--mint); border-color: var(--mint-ink); color: var(--mint-ink); }
+  .banner.warn { background: var(--amber); border-color: var(--amber-ink); color: var(--amber-ink); }
+  .banner.fail { background: var(--red); border-color: var(--red-ink); color: var(--red-ink); }
+  .banner button {
+    border: 1px solid currentColor;
+    background: transparent;
+    color: inherit;
+    font-family: var(--mono);
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    padding: 3px 8px;
+    cursor: pointer;
+  }
+  /* ---------- CHAPTER HEADER STRIP ---------- */
+  .chapter-bar { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-end; gap: 16px; padding-bottom: 12px; border-bottom: 1px solid var(--ink); margin-bottom: 18px; }
+  .chapter-title { font-family: var(--display); font-size: 28px; font-weight: 800; letter-spacing: -0.02em; text-transform: uppercase; line-height: 1; }
+  .chapter-index { font-family: var(--mono); font-size: 11px; letter-spacing: 0.12em; text-transform: uppercase; color: var(--muted); margin-bottom: 4px; }
+  /* ---------- BRUTALIST FRAME & GRIDS ---------- */
+  .frame { background: var(--white); border: 1px solid var(--ink); margin-bottom: 20px; }
+  .frame-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; padding: 10px 14px; background: var(--paper); border-bottom: 1px solid var(--ink); }
+  .frame-head.dark { background: var(--ink); color: var(--paper); border-bottom-color: #2b2b28; }
+  .frame-head h2 { font-family: var(--mono); font-size: 11px; font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase; }
+  .frame-body { padding: 16px; }
+  .frame-body.flush { padding: 0; }
+  .split-2 { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 0.8fr); gap: 20px; align-items: start; }
+  .split-equal { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; align-items: start; }
+  .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  /* ---------- CONTROLS ---------- */
+  button.btn {
+    border: 1px solid var(--ink);
+    background: var(--white);
+    color: var(--ink);
+    padding: 8px 13px;
+    font-family: var(--mono);
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    cursor: pointer;
+    transition: background var(--speed) ease, color var(--speed) ease;
+  }
+  button.btn:hover:not(:disabled) { background: var(--ink); color: var(--paper); }
+  button.btn:disabled { opacity: 0.35; cursor: not-allowed; }
+  button.btn.solid { background: var(--ink); color: var(--paper); }
+  button.btn.solid:hover:not(:disabled) { background: var(--white); color: var(--ink); }
+  button.btn.ok { background: var(--mint-ink); border-color: var(--mint-ink); color: var(--white); }
+  button.btn.ok:hover:not(:disabled) { background: var(--mint); color: var(--mint-ink); }
+  button.btn.danger { background: var(--red-ink); border-color: var(--red-ink); color: var(--white); }
+  button.btn.danger:hover:not(:disabled) { background: var(--red); color: var(--red-ink); }
+  button.btn.on-dark { border-color: var(--paper); background: transparent; color: var(--paper); }
+  button.btn.on-dark:hover:not(:disabled) { background: var(--paper); color: var(--ink); }
+  button.btn.sm { padding: 5px 9px; font-size: 11px; }
+  button.btn.active-chip { background: var(--ink); color: var(--paper); }
+  input, select, textarea { font-family: var(--mono); font-size: 12px; padding: 8px 9px; border: 1px solid var(--ink); background: var(--white); color: var(--ink); }
+  select.on-dark { background: var(--ink); color: var(--paper); border-color: #6f6f68; }
+  textarea { width: 100%; resize: vertical; line-height: 1.48; }
+  label.field { display: flex; flex-direction: column; gap: 4px; }
+  label.field .f-label { font-family: var(--mono); font-size: 11px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--ink); }
+  label.field .f-type { color: var(--muted); font-weight: 400; }
+  /* ---------- STAMPS / BADGES ---------- */
+  .stamp {
+    display: inline-flex;
+    align-items: center;
+    padding: 2px 7px;
+    border: 1px solid var(--ink);
+    font-family: var(--mono);
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    background: var(--paper);
+    color: var(--ink);
+    white-space: nowrap;
+  }
+  .stamp.ok { background: var(--mint); border-color: var(--mint-ink); color: var(--mint-ink); }
+  .stamp.warn { background: var(--amber); border-color: var(--amber-ink); color: var(--amber-ink); }
+  .stamp.fail { background: var(--red); border-color: var(--red-ink); color: var(--red-ink); }
+  .stamp.ink { background: var(--ink); border-color: var(--ink); color: var(--paper); }
+  /* ---------- DARK SCHEMATIC SVG STAGE ---------- */
+  .stage { background: var(--stage); padding: 16px 14px; overflow-x: auto; }
+  .stage svg { display: block; width: 100%; height: auto; max-height: 390px; }
+  .stage svg g.svg-node { cursor: pointer; }
+  .stage svg g.svg-node:focus { outline: none; }
+  .stage-bar { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px; padding: 10px 14px; background: var(--paper); border-top: 1px solid var(--ink); }
+  .legend { display: flex; flex-wrap: wrap; gap: 14px; font-family: var(--mono); font-size: 11px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); }
+  .legend span { display: inline-flex; align-items: center; gap: 6px; }
+  .swatch { width: 12px; height: 12px; border: 1px solid var(--ink); display: inline-block; }
+  .swatch.active { background: var(--mint-line); border-color: var(--ink); }
+  .swatch.warn { background: var(--amber-line); }
+  .swatch.fail { background: var(--red-line); }
+  .swatch.node { background: var(--white); }
+  /* ---------- 4-POINT CHECKS STRIP ---------- */
+  .checks-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .check-cell { padding: 14px 16px; border-right: 1px solid var(--ink); background: var(--white); display: flex; flex-direction: column; gap: 6px; }
+  .check-cell:last-child { border-right: none; }
+  .check-cell.PASS { border-top: 4px solid var(--mint-ink); }
+  .check-cell.WARN { border-top: 4px solid var(--amber-line); background: var(--amber); }
+  .check-cell.FAIL { border-top: 4px solid var(--red-ink); background: var(--red); }
+  .check-index { display: flex; justify-content: space-between; align-items: center; font-family: var(--mono); font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+  .check-name { font-family: var(--display); font-size: 17px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.01em; line-height: 1.1; }
+  .check-msg { font-size: 12px; color: var(--ink-soft); }
+  .check-offend { margin-top: auto; padding-top: 6px; border-top: 1px solid rgba(13, 13, 13, 0.2); font-family: var(--mono); font-size: 11px; }
+  /* ---------- NODE INSPECTOR ---------- */
+  .inspector-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); border-top: 1px solid var(--rule); margin-top: 10px; }
+  .inspector-cell { padding: 9px 10px; border-bottom: 1px solid var(--rule); border-right: 1px solid var(--rule); }
+  .inspector-cell:nth-child(2n) { border-right: none; }
+  .inspector-cell.wide { grid-column: 1 / -1; border-right: none; }
+  .inspector-k { font-family: var(--mono); font-size: 11px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); margin-bottom: 2px; }
+  .inspector-v { font-family: var(--mono); font-size: 12px; word-break: break-word; }
+  /* ---------- TEST FORM & RECEIPT ---------- */
+  .preset-strip { display: flex; flex-wrap: wrap; gap: 6px; padding-bottom: 12px; margin-bottom: 12px; border-bottom: 1px solid var(--rule); align-items: center; }
+  .form-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(175px, 1fr)); gap: 12px; }
+  .receipt { border: 1px solid var(--ink); background: var(--paper); margin-top: 16px; }
+  .receipt-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; padding: 10px 12px; border-bottom: 1px solid var(--ink); background: var(--white); }
+  .receipt-outcome { font-family: var(--display); font-size: 24px; font-weight: 800; letter-spacing: 0.01em; text-transform: uppercase; line-height: 1; }
+  .receipt-meta {
+    padding: 8px 12px;
+    border-bottom: 1px solid var(--rule);
+    font-family: var(--mono);
+    font-size: 11px;
+    color: var(--ink-soft);
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  /* ---------- TABLES ---------- */
+  .table-wrap { overflow-x: auto; }
+  table { width: 100%; border-collapse: collapse; font-size: 12px; }
+  th, td { text-align: left; padding: 9px 11px; border-bottom: 1px solid var(--ink); vertical-align: top; }
+  th { background: var(--paper); font-family: var(--mono); font-size: 11px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); white-space: nowrap; }
+  tbody tr:last-child td { border-bottom: none; }
+  tbody tr.clickable:hover td { background: var(--paper); cursor: pointer; }
+  tbody tr.selected-row td { background: var(--mint); }
+  tbody tr.diverged td { background: var(--amber); }
+  /* ---------- STATS BAND & DRIFT BAR ---------- */
+  .stats-band { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); border: 1px solid var(--ink); background: var(--white); margin-bottom: 20px; }
+  .stats-band.cols-5 { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+  .stat-cell { padding: 16px 18px; border-right: 1px solid var(--ink); }
+  .stat-cell:last-child { border-right: none; }
+  .stat-label { font-family: var(--mono); font-size: 11px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+  .stat-val { font-family: var(--display); font-size: 40px; font-weight: 800; line-height: 1; margin-top: 6px; font-variant-numeric: tabular-nums; }
+  .stat-val.amber { color: var(--amber-ink); }
+  .stat-val.mint { color: var(--mint-ink); }
+  .stat-val.red { color: var(--red-ink); }
+  .drift-ratio-bar { display: flex; width: 100%; height: 18px; border: 1px solid var(--ink); background: var(--paper); overflow: hidden; margin: 8px 0 6px; }
+  .drift-seg-same { background: var(--ink); height: 100%; }
+  .drift-seg-flip { background: var(--amber-line); height: 100%; }
+  .drift-seg-err { background: var(--red-line); height: 100%; }
+  /* ---------- CODE / JSON PROOF BOX ---------- */
+  pre.out {
+    background: var(--ink);
+    color: #f0eee7;
+    padding: 14px;
+    font-family: var(--mono);
+    font-size: 12px;
+    line-height: 1.5;
+    overflow-x: auto;
+    max-height: 300px;
+    white-space: pre-wrap;
+    word-break: break-word;
+  }
+  .jwt-box { background: var(--paper); border: 1px solid var(--ink); padding: 10px; font-family: var(--mono); font-size: 12px; word-break: break-all; max-height: 82px; overflow-y: auto; }
+  .trace-expand td { background: var(--paper); padding: 12px 16px; }
+  /* ---------- FOOTER ---------- */
+  footer.colophon { border-top: 2px solid var(--ink); background: var(--white); padding: 20px 28px; display: grid; grid-template-columns: auto 1fr auto; gap: 24px; align-items: center; }
+  .colophon-mark { font-family: var(--display); font-size: 24px; font-weight: 800; letter-spacing: -0.02em; text-transform: uppercase; }
+  .colophon-keys { display: flex; flex-wrap: wrap; gap: 10px; font-family: var(--mono); font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.06em; }
+  kbd { border: 1px solid var(--ink); background: var(--paper); color: var(--ink); padding: 1px 5px; font-family: var(--mono); font-size: 11px; font-weight: 700; }
+  /* ---------- RESPONSIVE ---------- */
+@media (max-width: 1040px) {
+    .masthead { grid-template-columns: 1fr; }
+    .masthead-meta { grid-auto-flow: row; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .meta-cell { border-bottom: 1px solid var(--ink); }
+    .split-2, .split-equal { grid-template-columns: 1fr; }
+    .checks-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .check-cell:nth-child(2) { border-right: none; }
+    .check-cell:nth-child(-n+2) { border-bottom: 1px solid var(--ink); }
+    .stats-band, .stats-band.cols-5 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .stat-cell { border-bottom: 1px solid var(--ink); }
+    footer.colophon { grid-template-columns: 1fr; gap: 10px; }
+  }
+@media (max-width: 720px) {
+    .masthead { padding: 14px 16px; }
+    main { padding: 16px; }
+    nav.chapters { grid-template-columns: 1fr; }
+    nav.chapters button { border-right: none; border-bottom: 1px solid var(--ink); }
+    nav.chapters button:last-child { border-bottom: none; }
+    .checks-grid { grid-template-columns: 1fr; }
+    .check-cell { border-right: none; border-bottom: 1px solid var(--ink); }
+    .check-cell:last-child { border-bottom: none; }
+  }
+@media print {
+    nav.chapters, .masthead-actions, .preset-strip, footer.colophon, .stage-bar { display: none !important; }
+    body { background: #fff; }
+    .frame { break-inside: avoid; }
+  }
+</style>
+</head>
+<body>
+<header class="masthead">
+  <div>
+    <h1 class="brand-title">RuleCanvas</h1>
+    <p class="brand-sub"><span class="mono" style="color:var(--muted);">BISFS507 · Edition 1.0</span> — Deterministic policy graph compiler, 4-point static safety checker, shadow-mode drift simulator, and dual-auth evaluation API.</p>
+  </div>
+  <div class="masthead-meta" aria-label="Session and token status">
+    <div class="meta-cell"><span class="meta-label">Session</span><span id="auth-val" class="meta-val warn">Signed Out</span></div>
+    <div class="meta-cell"><span class="meta-label">Role / Visits</span><span id="role-val" class="meta-val">-- / 0</span></div>
+    <div class="meta-cell"><span class="meta-label">Bearer JWT</span><span id="jwt-val" class="meta-val">None</span></div>
+    <div class="masthead-actions">
+      <button type="button" id="auth-cta" onclick="handleMastheadAuth()">Sign In</button>
+    </div>
+  </div>
+</header>
+<nav class="chapters" role="tablist" aria-label="RuleCanvas chapters">
+  <button type="button" role="tab" aria-selected="true" class="active" data-tab="canvas" onclick="switchTab('canvas')"><span class="ch-num">01</span><span>Canvas &amp; Test</span></button>
+  <button type="button" role="tab" aria-selected="false" data-tab="drift" onclick="switchTab('drift')"><span class="ch-num">02</span><span>Drift Lab</span></button>
+  <button type="button" role="tab" aria-selected="false" data-tab="runs" onclick="switchTab('runs')"><span class="ch-num">03</span><span>Runs &amp; Review</span></button>
+  <button type="button" role="tab" aria-selected="false" data-tab="crud" onclick="switchTab('crud')"><span class="ch-num">04</span><span>Policies CRUD</span></button>
+  <button type="button" role="tab" aria-selected="false" data-tab="auth" onclick="switchTab('auth')"><span class="ch-num">05</span><span>Auth &amp; Lab</span></button>
+</nav>
+<main>
+  <div id="banner" class="banner" role="status" aria-live="polite">
+    <span id="banner-text"></span>
+    <button type="button" onclick="hideBanner()">Dismiss</button>
+  </div>
+  <!-- ================================================================ -->
+  <!-- CHAPTER 01: CANVAS & TEST                                        -->
+  <!-- ================================================================ -->
+  <section id="tab-canvas" class="tab active" role="tabpanel">
+    <div class="chapter-bar">
+      <div>
+        <div class="chapter-index">Chapter 01 / Policy Graph &amp; Execution</div><h2 class="chapter-title">Canvas &amp; Test</h2>
+      </div>
+      <div class="row">
+        <span id="policy-meta" class="stamp ink">v0</span>
+        <span id="policy-hash" class="stamp" title="Published canonical SHA-256 fingerprint">UNPUBLISHED</span>
+      </div>
+    </div>
+    <!-- SCHEMATIC STAGE -->
+    <div class="frame">
+      <div class="frame-head dark">
+        <div class="row">
+          <label for="policy-select" class="mono upper" style="font-size:11px;color:#b8b6ad;">Active Policy:</label>
+          <select id="policy-select" class="on-dark" onchange="selectPolicy(this.value)"></select>
+        </div>
+        <div class="row">
+          <button type="button" class="btn on-dark sm" onclick="runCompile()">Run 4-Point Check</button>
+          <button type="button" class="btn on-dark sm" onclick="publishPolicy()">Publish Version (Admin)</button>
+        </div>
+      </div>
+      <div class="stage">
+        <svg id="flow-svg" viewBox="0 0 1220 350" role="img" aria-label="Interactive policy decision flow graph"></svg>
+      </div>
+      <div class="stage-bar">
+        <div class="legend" aria-label="Graph legend">
+          <span><i class="swatch node"></i> Rule / Entry</span>
+          <span><i class="swatch active"></i> Active Path</span>
+          <span><i class="swatch warn"></i> Escalated / Gap</span>
+          <span><i class="swatch fail"></i> Blocked / Error</span>
+        </div>
+        <div class="row" aria-label="Trace step playback">
+          <span id="playback-status" class="mono muted">Trace: idle</span>
+          <button type="button" class="btn sm" id="pb-reset" onclick="playbackReset()" disabled>Reset</button>
+          <button type="button" class="btn sm" id="pb-prev" onclick="playbackStep(-1)" disabled>Prev</button>
+          <button type="button" class="btn sm solid" id="pb-play" onclick="playbackToggle()" disabled>Play</button>
+          <button type="button" class="btn sm" id="pb-next" onclick="playbackStep(1)" disabled>Next</button>
+        </div>
+      </div>
+      <div style="padding:10px 14px;border-top:1px solid var(--rule);display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px;background:var(--white);">
+        <p id="policy-desc" class="muted"></p>
+        <span class="mono muted" style="font-size:12px;">Click any node on the canvas to inspect its configuration</span>
+      </div>
+    </div>
+    <!-- 4-POINT SAFETY CHECKER -->
+    <div class="frame">
+      <div class="frame-head"><h2>4-Point Static Logic Safety Checker / O(V + E)</h2><span id="compile-summary" class="stamp">PENDING</span></div>
+      <div id="compile-checks" class="checks-grid"></div>
+    </div>
+    <!-- TEST RUNNER + INSPECTOR / THRESHOLDS -->
+    <div class="split-2">
+      <div>
+        <div class="frame">
+          <div class="frame-head"><h2>Decision Test Runner</h2><span class="muted mono" style="font-size:11px;">STRICT RUNTIME TYPES</span></div>
+          <div class="frame-body">
+            <div class="preset-strip" id="preset-strip"></div>
+            <div id="test-form" class="form-grid"></div>
+            <div class="row" style="margin-top:14px;">
+              <button type="button" class="btn" onclick="runDraftTest()">Test Current Draft</button>
+              <button type="button" class="btn solid" onclick="runLiveEvaluate()">Evaluate Published (JWT)</button>
+              <button type="button" class="btn sm" onclick="clearTrace()">Clear Trace</button>
+            </div>
+            <div id="test-result"></div>
+          </div>
+        </div>
+      </div>
+      <div>
+        <!-- NODE INSPECTOR -->
+        <div class="frame">
+          <div class="frame-head"><h2>Node Inspector</h2><span id="inspector-badge" class="stamp">SELECT NODE</span></div>
+          <div class="frame-body" id="inspector-body">
+            <p class="muted">Select any node on the dark schematic above to inspect its type, rule expression, outgoing branches, and live evaluation result.</p>
+          </div>
+        </div>
+        <!-- DRAFT THRESHOLDS -->
+        <div class="frame">
+          <div class="frame-head"><h2>Draft Rule Thresholds</h2><button type="button" class="btn sm solid" onclick="saveThresholdEdits()">Save Draft (PUT / Admin)</button></div>
+          <div class="frame-body flush" id="node-editor"></div>
+        </div>
+      </div>
+    </div>
+  </section>
+  <!-- ================================================================ -->
+  <!-- CHAPTER 02: DRIFT LAB                                            -->
+  <!-- ================================================================ -->
+  <section id="tab-drift" class="tab" role="tabpanel">
+    <div class="chapter-bar">
+      <div>
+        <div class="chapter-index">Chapter 02 / Version Impact Simulation</div><h2 class="chapter-title">Drift Lab</h2>
+      </div>
+      <div class="row">
+        <label class="mono muted" style="font-size:11px;text-transform:uppercase;">
+          Baseline
+          <select id="drift-base" style="margin-left:6px;"></select>
+        </label>
+        <label class="mono muted" style="font-size:11px;text-transform:uppercase;">
+          Candidate
+          <select id="drift-cand" style="margin-left:6px;"></select>
+        </label>
+        <button type="button" class="btn solid" onclick="runDrift()">Compare Historical Runs</button>
+      </div>
+    </div>
+    <div id="drift-stats" class="stats-band">
+      <div class="stat-cell"><div class="stat-label">Replayed</div><div class="stat-val">--</div></div>
+      <div class="stat-cell"><div class="stat-label">Unchanged</div><div class="stat-val mint">--</div></div>
+      <div class="stat-cell"><div class="stat-label">Flipped</div><div class="stat-val amber">--</div></div>
+      <div class="stat-cell"><div class="stat-label">Flip Rate</div><div class="stat-val">--</div></div>
+    </div>
+    <div class="frame" id="drift-ratio-frame" style="display:none;">
+      <div class="frame-head"><h2>Outcome Stability Distribution</h2><span id="drift-ratio-label" class="mono muted"></span></div>
+      <div class="frame-body">
+        <div class="drift-ratio-bar" id="drift-ratio-bar"></div>
+        <div class="legend">
+          <span><i class="swatch" style="background:var(--ink);"></i> Unchanged</span>
+          <span><i class="swatch warn"></i> Flipped</span>
+          <span><i class="swatch fail"></i> Error</span>
+        </div>
+      </div>
+    </div>
+    <div class="split-2">
+      <div class="frame">
+        <div class="frame-head">
+          <h2>Replayed Cases</h2>
+          <div class="row">
+            <button type="button" class="btn sm active-chip" data-dfilter="ALL" onclick="setDriftFilter('ALL')">All</button>
+            <button type="button" class="btn sm" data-dfilter="FLIPPED" onclick="setDriftFilter('FLIPPED')">Flipped</button>
+            <button type="button" class="btn sm" data-dfilter="SAME" onclick="setDriftFilter('SAME')">Same</button>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table id="drift-table">
+            <thead>
+              <tr><th>Input Summary</th><th>Baseline</th><th>Candidate</th><th>Verdict</th><th>First Divergence</th></tr>
+            </thead>
+            <tbody>
+              <tr><td colspan="5" class="muted">Click "Compare Historical Runs" to replay stored receipts.</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+      <div class="frame">
+        <div class="frame-head"><h2>Transition Matrix</h2></div>
+        <div class="frame-body flush" id="drift-matrix">
+          <p class="muted" style="padding:14px;">No simulation run yet.</p>
+        </div>
+      </div>
+    </div>
+    <div id="drift-diff-panel" class="frame" style="display:none;">
+      <div class="frame-head dark">
+        <h2 id="drift-diff-title">Trace Diff</h2>
+        <button type="button" class="btn sm on-dark" onclick="document.getElementById('drift-diff-panel').style.display='none'">Close</button>
+      </div>
+      <div class="frame-body">
+        <div id="drift-diff-payload" class="mono muted" style="margin-bottom:12px;"></div>
+        <div id="drift-diff-body" class="split-equal"></div>
+      </div>
+    </div>
+  </section>
+  <!-- ================================================================ -->
+  <!-- CHAPTER 03: RUNS & REVIEW                                        -->
+  <!-- ================================================================ -->
+  <section id="tab-runs" class="tab" role="tabpanel">
+    <div class="chapter-bar">
+      <div>
+        <div class="chapter-index">Chapter 03 / Audit Ledger &amp; Adjudication</div><h2 class="chapter-title">Runs &amp; Review</h2>
+      </div>
+      <div class="row">
+        <select id="runs-filter" onchange="loadRuns()">
+          <option value="">All Receipts</option>
+          <option value="PENDING">Pending Review</option>
+          <option value="ESCALATED">Escalated</option>
+          <option value="APPROVED">Approved</option>
+          <option value="BLOCKED">Blocked</option>
+        </select>
+        <button type="button" class="btn sm" onclick="loadRuns()">Refresh</button>
+      </div>
+    </div>
+    <div id="runs-stats" class="stats-band cols-5">
+      <div class="stat-cell"><div class="stat-label">Loaded</div><div class="stat-val">0</div></div>
+      <div class="stat-cell"><div class="stat-label">Pending</div><div class="stat-val amber">0</div></div>
+      <div class="stat-cell"><div class="stat-label">Approved</div><div class="stat-val mint">0</div></div>
+      <div class="stat-cell"><div class="stat-label">Escalated</div><div class="stat-val amber">0</div></div>
+      <div class="stat-cell"><div class="stat-label">Blocked</div><div class="stat-val red">0</div></div>
+    </div>
+    <div class="frame">
+      <div class="frame-head"><h2>Decision Receipts (MongoDB / evaluationruns)</h2><span class="muted mono" style="font-size:12px;">CLICK TRACE TO EXPAND STEPS</span></div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>Policy / Ver</th><th>Outcome</th><th>Mode</th><th>Input Payload</th><th>Review</th><th>Admin Action</th></tr>
+          </thead>
+          <tbody id="runs-tbody"></tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+  <!-- ================================================================ -->
+  <!-- CHAPTER 04: POLICIES CRUD                                        -->
+  <!-- ================================================================ -->
+  <section id="tab-crud" class="tab" role="tabpanel">
+    <div class="chapter-bar">
+      <div>
+        <div class="chapter-index">Chapter 04 / Exp 6 &amp; 7 Persistence</div><h2 class="chapter-title">Policies CRUD</h2>
+      </div>
+      <div class="row">
+        <button type="button" class="btn sm" onclick="loadStarterJson()">Load Starter JSON</button>
+        <button type="button" class="btn sm" onclick="loadActiveIntoCrud()">Load Selected Policy</button>
+        <button type="button" class="btn sm" onclick="formatCrudJson()">Format JSON</button>
+        <button type="button" class="btn sm" onclick="validateCrudJson()">Validate Syntax</button>
+      </div>
+    </div>
+    <div class="split-2">
+      <div class="frame">
+        <div class="frame-head"><h2>Policy Graph JSON Document</h2><span id="crud-stats" class="mono muted" style="font-size:11px;">0 lines</span></div>
+        <div class="frame-body">
+          <textarea id="crud-json" rows="20" spellcheck="false" oninput="updateCrudStats()" placeholder="Policy JSON (name, slug, fields, nodes, edges)"></textarea>
+          <div class="row" style="margin-top:12px;">
+            <button type="button" class="btn solid" onclick="createPolicyFromJson()">Create (POST)</button>
+            <button type="button" class="btn" onclick="updatePolicyFromJson()">Update Selected (PUT)</button>
+            <button type="button" class="btn danger" onclick="deleteSelectedPolicy()">Delete Selected (DELETE)</button>
+          </div>
+        </div>
+      </div>
+      <div class="frame">
+        <div class="frame-head"><h2>API Response &amp; Schema Guide</h2><button type="button" class="btn sm" onclick="copyText(document.getElementById('crud-out').textContent, 'Response copied')">Copy Output</button></div>
+        <div class="frame-body">
+          <pre id="crud-out" class="out">Ready. Create, update, or delete requires an admin session or Bearer JWT.</pre>
+          <div style="margin-top:14px;border-top:1px solid var(--ink);padding-top:12px;">
+            <div class="mono upper" style="font-size:11px;font-weight:700;margin-bottom:6px;">Required Top-Level Keys</div>
+            <table>
+              <tbody>
+                <tr><td class="mono">name</td><td class="muted">Human-readable policy title</td></tr>
+                <tr><td class="mono">slug</td><td class="muted">Lowercase identifier matching <code>/^[a-z0-9-]+$/</code></td></tr>
+                <tr><td class="mono">fields[]</td><td class="muted">Typed input schema (<code>number|boolean|enum|string</code>)</td></tr>
+                <tr><td class="mono">nodes[]</td><td class="muted">Exactly 1 <code>start</code>, rules, and >= 1 <code>outcome</code></td></tr>
+                <tr><td class="mono">edges[]</td><td class="muted">Directed links using port <code>next|true|false</code></td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+  <!-- ================================================================ -->
+  <!-- CHAPTER 05: AUTH & LAB CHECK                                     -->
+  <!-- ================================================================ -->
+  <section id="tab-auth" class="tab" role="tabpanel">
+    <div class="chapter-bar">
+      <div>
+        <div class="chapter-index">Chapter 05 / Exp 3, 5, 8–12 Verification</div><h2 class="chapter-title">Auth &amp; Lab Check</h2>
+      </div>
+      <span class="stamp">Dual Auth: Session + JWT</span>
+    </div>
+    <div class="split-equal">
+      <div class="frame">
+        <div class="frame-head"><h2>Session &amp; Bcrypt Auth (Exp 8, 9, 10, 11)</h2></div>
+        <div class="frame-body">
+          <div class="form-grid" style="margin-bottom:12px;">
+            <label class="field"><span class="f-label">Username</span><input id="auth-user" value="admin" autocomplete="username"></label>
+            <label class="field"><span class="f-label">Password</span><input id="auth-pass" type="password" value="admin123" autocomplete="current-password"></label>
+          </div>
+          <div class="row" style="margin-bottom:12px;">
+            <button type="button" class="btn solid" onclick="doLogin()">Login</button>
+            <button type="button" class="btn" onclick="doRegister()">Register (role: user)</button>
+            <button type="button" class="btn sm" onclick="quickLogin('admin','admin123')">Fill Admin</button>
+            <button type="button" class="btn sm" onclick="quickLogin('student','student123')">Fill Student</button>
+          </div>
+          <div class="row" style="padding-top:10px;border-top:1px solid var(--rule);margin-bottom:12px;">
+            <button type="button" class="btn sm" onclick="checkSession()">Refresh /me (visits++)</button>
+            <button type="button" class="btn sm" onclick="mintJwt()">Mint Fresh JWT</button>
+            <button type="button" class="btn sm" onclick="checkJwt()">Verify JWT</button>
+            <button type="button" class="btn sm danger" onclick="doLogout()">Logout</button>
+          </div>
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;">
+            <span class="mono upper" style="font-size:11px;color:var(--muted);">Active Bearer JWT (Exp 12)</span>
+            <button type="button" class="btn sm" onclick="copyText(state.jwt, 'JWT copied to clipboard')">Copy JWT</button>
+          </div>
+          <div id="jwt-display" class="jwt-box">No JWT issued yet — log in to receive a token.</div>
+        </div>
+      </div>
+      <div class="frame">
+        <div class="frame-head"><h2>Middleware Proof Console (Exp 3 &amp; 5)</h2><button type="button" class="btn sm" onclick="copyText(document.getElementById('lab-out').textContent, 'Lab response copied')">Copy Log</button></div>
+        <div class="frame-body">
+          <div class="row" style="margin-bottom:12px;">
+            <button type="button" class="btn sm" onclick="hitLab('/api/health')">200 Health</button>
+            <button type="button" class="btn sm" onclick="hitLab('/api/health/rate-test')">429 Rate Limit (5/m)</button>
+            <button type="button" class="btn sm" onclick="hitLab('/api/does-not-exist')">404 Not Found</button>
+            <button type="button" class="btn sm" onclick="hitLab('/api/health/error-test')">500 Error Handler</button>
+            <button type="button" class="btn sm" onclick="testBadValidation()">400 Validation</button>
+          </div>
+          <pre id="lab-out" class="out">Trigger any auth or middleware endpoint to inspect the HTTP status and JSON body.</pre>
+        </div>
+      </div>
+    </div>
+    <div class="frame">
+      <div class="frame-head"><h2>BISFS507 Capability Map (Python FastAPI Port — Experiments 1–12)</h2><span class="stamp ok">12 / 12 Covered</span></div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Exp</th>
+              <th>Laboratory Topic</th>
+              <th>Implementation File(s)</th>
+              <th>Key Mechanism</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr><td class="num">01</td><td>Web server setup &amp; startup</td><td class="mono">app.py, requirements.txt</td><td>FastAPI + Uvicorn binds port <code>3000</code></td></tr>
+            <tr><td class="num">02</td><td>Middleware &amp; route handlers</td><td class="mono">app.py (log_and_limit)</td><td><code>[LOG]</code> stdout + dependency injection</td></tr>
+            <tr><td class="num">03</td><td>Static HTML, rate limit &amp; errors</td><td class="mono">public/index.html, app.py</td><td><code>429</code> throttling, <code>404</code> &amp; global handlers</td></tr>
+            <tr><td class="num">04</td><td>Structured API routing</td><td class="mono">app.py (/api/*)</td><td>Nested <code>/policies/{slug}/compile|publish|test|drift</code></td></tr>
+            <tr><td class="num">05</td><td>Request validation</td><td class="mono">app.py (Pydantic models)</td><td>Typed schemas returning <code>400</code> errors</td></tr>
+            <tr><td class="num">06</td><td>MongoDB POST &amp; GET</td><td class="mono">app.py (PyMongo), seed.json</td><td>4 collections persisted in <code>RuleCanvasDB</code></td></tr>
+            <tr><td class="num">07</td><td>MongoDB PUT &amp; DELETE</td><td class="mono">app.py (update/delete/review)</td><td>Draft update, cascading delete, run review</td></tr>
+            <tr><td class="num">08</td><td>One-way password hashing</td><td class="mono">app.py (bcrypt), seed.json</td><td><code>bcrypt.hashpw(pw, 10)</code> &amp; <code>checkpw</code></td></tr>
+            <tr><td class="num">09</td><td>Local credential authentication</td><td class="mono">app.py (/api/auth/login)</td><td>Username/password lookup &amp; verification</td></tr>
+            <tr><td class="num">10</td><td>Role-Based Access Control (RBAC)</td><td class="mono">app.py (require_admin)</td><td><code>Depends(require_admin)</code> returning <code>403</code></td></tr>
+            <tr><td class="num">11</td><td>Stateful server-side sessions</td><td class="mono">app.py (SESSIONS dict)</td><td><code>connect.sid</code> httpOnly cookie &amp; <code>visits</code></td></tr>
+            <tr><td class="num">12</td><td>Stateless JWT authentication</td><td class="mono">app.py (verify_jwt, /evaluate)</td><td>Strict HS256 Bearer check, <code>401</code>/<code>403</code></td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+</main>
+<footer class="colophon">
+  <div class="colophon-mark">RuleCanvas</div>
+  <div class="colophon-keys">
+    <span><kbd>1</kbd>–<kbd>5</kbd> Chapters</span>
+    <span><kbd>R</kbd> Test Draft</span>
+    <span><kbd>C</kbd> 4-Point Check</span>
+    <span><kbd>Esc</kbd> Clear Node</span>
+    <span>Local API: <span class="mono">/api</span> (FastAPI + PyMongo)</span>
+  </div>
+  <div class="mono muted" style="font-size:11px;">450-LINE PYTHON BACKEND / ZERO-BUILD UI</div>
+</footer>
+<script>
+const SCENARIO_PRESETS = {
+  'treasury-aml-wire': [
+    { label: 'Clean Wire ($12k)', payload: { amount_usd: 12000, kyc_tier: 'TIER_2', velocity_24h: 2, sanction_match: false, jurisdiction_risk: 'LOW' } },
+    { label: 'Drift Flip ($34.5k)', payload: { amount_usd: 34500, kyc_tier: 'TIER_2', velocity_24h: 3, sanction_match: false, jurisdiction_risk: 'LOW' } },
+    { label: 'High Velocity (8/day)', payload: { amount_usd: 18000, kyc_tier: 'TIER_2', velocity_24h: 8, sanction_match: false, jurisdiction_risk: 'LOW' } },
+    { label: 'Tier-3 Override ($75k)', payload: { amount_usd: 75000, kyc_tier: 'TIER_3', velocity_24h: 2, sanction_match: false, jurisdiction_risk: 'LOW' } },
+    { label: 'Watchlist Block', payload: { amount_usd: 9500, kyc_tier: 'TIER_1', velocity_24h: 1, sanction_match: true, jurisdiction_risk: 'LOW' } }
+  ],
+  'freight-parametric-claim': [
+    { label: 'Auto Settle ($8.5k)', payload: { claim_usd: 8500, delay_hours: 20, sensor_verified: true, policy_active_days: 120, prior_claims: 1 } },
+    { label: 'Drift Flip (15h delay)', payload: { claim_usd: 8500, delay_hours: 15, sensor_verified: true, policy_active_days: 120, prior_claims: 1 } },
+    { label: 'Waiting Period Deny', payload: { claim_usd: 7000, delay_hours: 24, sensor_verified: true, policy_active_days: 15, prior_claims: 0 } },
+    { label: 'Unverified Sensor', payload: { claim_usd: 9500, delay_hours: 22, sensor_verified: false, policy_active_days: 110, prior_claims: 1 } }
+  ]
+};
+const state = {
+  policies: [],
+  activePolicy: null,
+  activeVersions: [],
+  selectedNodeId: null,
+  user: null,
+  sessionVisits: 0,
+  jwt: sessionStorage.getItem('rc_jwt') || '',
+  lastResult: null,
+  lastTrace: [],
+  playbackIndex: -1,
+  playbackTimer: null,
+  lastCompile: null,
+  driftData: null,
+  driftFilter: 'ALL',
+  runs: [],
+  expandedRunId: null
+};
+function esc(value) {
+  return String(value ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;'); }
+function showBanner(message, kind = 'ok') {
+  const banner = document.getElementById('banner');
+  document.getElementById('banner-text').textContent = message;
+  banner.className = `banner show ${kind}`; }
+function hideBanner() {
+  document.getElementById('banner').className = 'banner';
+}
+async function copyText(text, okMsg = 'Copied.') {
+  if (!text) return showBanner('Nothing to copy yet.', 'warn');
+  try {
+    await navigator.clipboard.writeText(text);
+    showBanner(okMsg, 'ok'); } catch {
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    ta.style.position = 'fixed';
+    ta.style.opacity = '0';
+    document.body.appendChild(ta);
+    ta.select();
+    document.execCommand('copy');
+    document.body.removeChild(ta);
+    showBanner(okMsg, 'ok'); }
+}
+function switchTab(name) {
+  document.querySelectorAll('nav.chapters button').forEach((btn) => {
+    const active = btn.dataset.tab === name;
+    btn.classList.toggle('active', active);
+    btn.setAttribute('aria-selected', String(active)); });
+  document.querySelectorAll('section.tab').forEach((sec) => {
+    sec.classList.toggle('active', sec.id === `tab-${name}`);
+  });
+  if (name === 'runs') loadRuns();
+  if (name === 'drift') refreshDriftSelectors(); }
+function handleMastheadAuth() {
+  if (state.user) doLogout();
+  else switchTab('auth'); }
+async function api(url, options = {}) {
+  const headers = { 'Content-Type': 'application/json', ...(options.headers || {}) };
+  const res = await fetch(url, { ...options, headers, credentials: 'include' });
+  const data = await res.json().catch(() => ({ message: res.statusText }));
+  return { ok: res.ok, status: res.status, data }; }
+function updateAuthUI() {
+  const authVal = document.getElementById('auth-val');
+  const roleVal = document.getElementById('role-val');
+  const jwtVal = document.getElementById('jwt-val');
+  const cta = document.getElementById('auth-cta');
+  if (state.user) {
+    authVal.textContent = state.user.username;
+    authVal.className = 'meta-val ok';
+    roleVal.textContent = `${state.user.role} / ${state.sessionVisits}`;
+    cta.textContent = 'Logout'; } else {
+    authVal.textContent = 'Signed Out';
+    authVal.className = 'meta-val warn';
+    roleVal.textContent = '-- / 0';
+    cta.textContent = 'Sign In'; }
+  if (state.jwt) {
+    jwtVal.textContent = `${state.jwt.slice(0, 12)}…`;
+    jwtVal.className = 'meta-val ok';
+    document.getElementById('jwt-display').textContent = state.jwt;
+  } else {
+    jwtVal.textContent = 'None';
+    jwtVal.className = 'meta-val';
+    document.getElementById('jwt-display').textContent = 'No JWT issued yet — log in to receive a token.';
+  }
+}
+async function init() {
+  updateAuthUI();
+  bindKeyboardShortcuts();
+  const me = await api('/api/auth/me');
+  if (me.ok) {
+    state.user = me.data.user;
+    state.sessionVisits = me.data.session.visits;
+    updateAuthUI(); }
+  await loadPolicies();
+  loadStarterJson(); }
+function bindKeyboardShortcuts() {
+  window.addEventListener('keydown', (e) => {
+    const tag = (e.target && e.target.tagName) || '';
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+    if (e.metaKey || e.ctrlKey || e.altKey) return;
+    const map = { '1': 'canvas', '2': 'drift', '3': 'runs', '4': 'crud', '5': 'auth' };
+    if (map[e.key]) { switchTab(map[e.key]); } else if (e.key === 'r' || e.key === 'R') { if (state.activePolicy) runDraftTest(); } else if (e.key === 'c' || e.key === 'C') { if (state.activePolicy) runCompile(); } else if (e.key === 'Escape') {
+      state.selectedNodeId = null;
+      renderFlowSvg();
+      renderInspector(); }
+  }); }
+/* ---------- POLICIES & SELECTION ---------- */
+async function loadPolicies(preferredSlug) {
+  const res = await api('/api/policies');
+  if (!res.ok) return showBanner(res.data.message || 'Failed to load policies.', 'fail');
+  state.policies = res.data.policies || [];
+  const select = document.getElementById('policy-select');
+  select.innerHTML = state.policies
+    .map((p) => `<option value="${esc(p.slug)}">${esc(p.name)} [${esc(p.slug)}]</option>`)
+    .join('');
+  if (state.policies.length === 0) {
+    state.activePolicy = null;
+    document.getElementById('flow-svg').innerHTML = '';
+    return; }
+  const target = preferredSlug && state.policies.some((p) => p.slug === preferredSlug)
+    ? preferredSlug
+    : state.policies[0].slug;
+  select.value = target;
+  await selectPolicy(target); }
+async function selectPolicy(slug) {
+  stopPlayback();
+  const res = await api(`/api/policies/${encodeURIComponent(slug)}`);
+  if (!res.ok) return showBanner(res.data.message || 'Policy not found.', 'fail');
+  state.activePolicy = res.data.policy;
+  state.activeVersions = res.data.versions || [];
+  state.selectedNodeId = null;
+  state.lastResult = null;
+  state.lastTrace = [];
+  state.playbackIndex = -1;
+  state.lastCompile = state.activePolicy.lastCompileReport || null;
+  renderPolicy();
+  refreshDriftSelectors(); }
+function renderPolicy() {
+  const p = state.activePolicy;
+  if (!p) return;
+  document.getElementById('policy-meta').textContent = `PUBLISHED v${p.activeVersion}`;
+  document.getElementById('policy-hash').textContent = p.activeHash
+    ? `SHA-256 ${p.activeHash.slice(0, 12)}…`
+    : 'UNPUBLISHED';
+  document.getElementById('policy-desc').textContent = p.description || '';
+  document.getElementById('test-result').innerHTML = '';
+  renderFlowSvg();
+  renderPlaybackControls();
+  renderCompileChecks(state.lastCompile);
+  renderPresetStrip();
+  renderTestForm();
+  renderNodeEditor();
+  renderInspector(); }
+/* ---------- SVG FLOW GRAPH ---------- */
+function nodeExprText(node) {
+  if (node.type === 'condition' && node.config) { return `${node.config.field} ${node.config.operator} ${JSON.stringify(node.config.value)}`; }
+  if (node.type === 'logic_group' && node.config) {
+    const conds = node.config.conditions || [];
+    const first = conds[0] ? `${conds[0].field} ${conds[0].operator} ${conds[0].value}` : '';
+    return conds.length > 1
+      ? `${node.config.combinator} · ${conds.length} rules`
+      : `${node.config.combinator}: ${first}`; }
+  if (node.type === 'outcome' && node.config) { return node.config.outcomeCode || node.label; }
+  return 'ENTRY POINT'; }
+function visibleTraceSlice() {
+  if (state.lastTrace.length === 0) return [];
+  if (state.playbackIndex < 0) return state.lastTrace;
+  return state.lastTrace.slice(0, state.playbackIndex + 1);
+}
+function renderFlowSvg() {
+  const svg = document.getElementById('flow-svg');
+  const p = state.activePolicy;
+  if (!p) {
+    svg.innerHTML = '';
+    return; }
+  const trace = visibleTraceSlice();
+  const activeNodeIds = new Set(trace.map((t) => t.nodeId));
+  const currentStepNodeId = state.playbackIndex >= 0 && trace.length > 0
+    ? trace[trace.length - 1].nodeId
+    : null;
+  const activeEdges = new Set(
+    trace
+      .filter((t, idx) => t.nextNodeId && (state.playbackIndex < 0 || idx < trace.length - 1))
+      .map((t) => `${t.nodeId}->${t.nextNodeId}:${t.portTaken}`)
+  );
+  const badNodes = new Set((state.lastCompile?.offendingNodeIds) || []);
+  const nodeW = 172;
+  const nodeH = 72;
+  const byId = new Map(p.nodes.map((n) => [n.id, n]));
+  const maxX = Math.max(1060, ...p.nodes.map((n) => (n.position?.x || 0) + nodeW + 34));
+  const maxY = Math.max(340, ...p.nodes.map((n) => (n.position?.y || 0) + nodeH + 34));
+  svg.setAttribute('viewBox', `0 0 ${maxX} ${maxY}`);
+  let html = `<defs>
+    <pattern id="gridDots" width="24" height="24" patternUnits="userSpaceOnUse">
+      <circle cx="1" cy="1" r="1" fill="#232320"/>
+    </pattern>
+    <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#7c7c74"/>
+    </marker>
+    <marker id="arr-on" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#76c893"/>
+    </marker>
+  </defs>
+  <rect x="0" y="0" width="${maxX}" height="${maxY}" fill="url(#gridDots)"/>`;
+  for (const e of p.edges) {
+    const a = byId.get(e.source);
+    const b = byId.get(e.target);
+    if (!a || !b) continue;
+    const x1 = (a.position?.x || 0) + nodeW;
+    const y1 = (a.position?.y || 0) + nodeH / 2;
+    const x2 = b.position?.x || 0;
+    const y2 = (b.position?.y || 0) + nodeH / 2;
+    const hit = activeEdges.has(`${e.source}->${e.target}:${e.port}`);
+    const stroke = hit ? '#76c893' : '#6e6e67';
+    const marker = hit ? 'url(#arr-on)' : 'url(#arr)';
+    const midX = (x1 + x2) / 2;
+    const pathD = x2 >= x1
+      ? `M ${x1} ${y1} L ${midX} ${y1} L ${midX} ${y2} L ${x2} ${y2}`
+      : `M ${x1} ${y1} L ${x1 + 22} ${y1} L ${x1 + 22} ${y2 - 54} L ${x2 - 22} ${y2 - 54} L ${x2 - 22} ${y2} L ${x2} ${y2}`;
+    html += `<path d="${pathD}" fill="none" stroke="${stroke}" stroke-width="${hit ? 2.6 : 1.25}" marker-end="${marker}"/>`;
+    if (e.port !== 'next') {
+      const ly = y1 + (y2 - y1) * 0.5 - 6;
+      const lbl = e.port.toUpperCase();
+      html += `<rect x="${midX - 21}" y="${ly - 9}" width="42" height="14" fill="#0d0d0d"/>`;
+      html += `<text x="${midX}" y="${ly + 2}" text-anchor="middle" font-size="9.5" font-family="Cascadia Mono, Consolas, monospace" font-weight="700" fill="${hit ? '#76c893' : '#c8c4ba'}">${esc(lbl)}</text>`;
+    }
+  }
+  for (const n of p.nodes) {
+    const x = n.position?.x || 0;
+    const y = n.position?.y || 0;
+    const isHit = activeNodeIds.has(n.id);
+    const isCurrent = currentStepNodeId === n.id;
+    const isSelected = state.selectedNodeId === n.id;
+    const isBad = badNodes.has(n.id);
+    let fill = '#f5f3ee';
+    let stroke = '#8f8e86';
+    let barFill = '#0d0d0d';
+    if (n.type === 'outcome') {
+      const ds = n.config?.decisionStatus;
+      if (ds === 'BLOCKED') {
+        fill = '#f8dfdc';
+        barFill = '#7f1d1d';
+        stroke = '#e05a4d'; } else if (ds === 'ESCALATED') {
+        fill = '#f6eccb';
+        barFill = '#664500';
+        stroke = '#d49b1a'; } else {
+        fill = '#e0efe5';
+        barFill = '#0e4d2a';
+        stroke = '#76c893'; }
+    } else if (n.type === 'start') {
+      fill = '#ffffff';
+      barFill = '#262624'; }
+    if (isBad) { stroke = '#e05a4d'; barFill = '#b42318'; }
+    if (isHit) stroke = '#76c893';
+    if (isCurrent || isSelected) stroke = '#ffffff';
+    const opacity = state.lastTrace.length > 0 && !isHit && !isSelected ? '0.32' : '1';
+    const sub = nodeExprText(n);
+    const meta = n.type === 'outcome' ? (n.config?.decisionStatus || 'OUTCOME') : n.type.toUpperCase();
+    const sw = isCurrent || isSelected ? 3 : isHit || isBad ? 2.4 : 1.1;
+    html += `<g class="svg-node" role="button" tabindex="0" opacity="${opacity}"
+      aria-label="Inspect node ${esc(n.label)}"
+      onclick="selectNode('${esc(n.id)}')"
+      onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();selectNode('${esc(n.id)}');}">
+      <title>${esc(n.label)} — ${esc(sub)}</title>
+      <rect x="${x}" y="${y}" width="${nodeW}" height="${nodeH}" fill="${fill}" stroke="${stroke}" stroke-width="${sw}"/>
+      <rect x="${x}" y="${y}" width="${nodeW}" height="16" fill="${barFill}"/>
+      <text x="${x + 8}" y="${y + 11}" font-size="8.5" font-weight="700" font-family="Cascadia Mono, Consolas, monospace" fill="#f5f3ee" letter-spacing="0.6">${esc(meta)}</text>
+      <text x="${x + 8}" y="${y + 36}" font-size="12" font-weight="700" font-family="Helvetica Neue, Arial, sans-serif" fill="#0d0d0d">${esc(n.label.slice(0, 22))}</text>
+      <text x="${x + 8}" y="${y + 56}" font-size="10" font-family="Cascadia Mono, Consolas, monospace" fill="#3a3935">${esc(sub.slice(0, 23))}</text>
+    </g>`; }
+  svg.innerHTML = html; }
+function selectNode(nodeId) {
+  state.selectedNodeId = state.selectedNodeId === nodeId ? null : nodeId;
+  renderFlowSvg();
+  renderInspector(); }
+function renderInspector() {
+  const badge = document.getElementById('inspector-badge');
+  const body = document.getElementById('inspector-body');
+  const p = state.activePolicy;
+  if (!p || !state.selectedNodeId) {
+    badge.textContent = 'SELECT NODE';
+    badge.className = 'stamp';
+    body.innerHTML = '<p class="muted">Select any node on the dark schematic above to inspect its type, rule expression, outgoing branches, and live evaluation result.</p>';
+    return; }
+  const node = p.nodes.find((n) => n.id === state.selectedNodeId);
+  if (!node) return;
+  badge.textContent = node.type.toUpperCase();
+  badge.className = 'stamp ink';
+  const outgoing = p.edges.filter((e) => e.source === node.id);
+  const incoming = p.edges.filter((e) => e.target === node.id);
+  const traceHit = state.lastTrace.find((t) => t.nodeId === node.id);
+  const offending = (state.lastCompile?.offendingNodeIds || []).includes(node.id);
+  let configText = 'Entry point (no parameters)';
+  if (node.type === 'condition') { configText = `${node.config.field} ${node.config.operator} ${JSON.stringify(node.config.value)}`; } else if (node.type === 'logic_group') {
+    configText = `${node.config.combinator}: ` + (node.config.conditions || [])
+      .map((c) => `${c.field} ${c.operator} ${JSON.stringify(c.value)}`)
+      .join(' ; '); } else if (node.type === 'outcome') { configText = `${node.config.outcomeCode} | ${node.config.decisionStatus} | review=${Boolean(node.config.requiresReview)}`; }
+  body.innerHTML = `
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
+      <strong style="font-family:var(--display);font-size:20px;text-transform:uppercase;">${esc(node.label)}</strong>
+      <span class="stamp ${offending ? 'fail' : 'ok'}">${offending ? 'FLAGGED' : 'OK'}</span>
+    </div>
+    <div class="inspector-grid">
+      <div class="inspector-cell"><div class="inspector-k">Node ID</div><div class="inspector-v">${esc(node.id)}</div></div>
+      <div class="inspector-cell"><div class="inspector-k">Canvas Coords</div><div class="inspector-v">(${esc(node.position?.x || 0)}, ${esc(node.position?.y || 0)})</div></div>
+      <div class="inspector-cell wide"><div class="inspector-k">Logic / Configuration</div><div class="inspector-v">${esc(configText)}</div></div>
+      <div class="inspector-cell"><div class="inspector-k">Incoming (${incoming.length})</div><div class="inspector-v">${incoming.length ? incoming.map((e) => `${esc(e.source)} (${esc(e.port)})`).join('<br>') : 'None'}</div></div>
+      <div class="inspector-cell"><div class="inspector-k">Outgoing (${outgoing.length})</div><div class="inspector-v">${outgoing.length ? outgoing.map((e) => `${esc(e.port)} -> ${esc(e.target)}`).join('<br>') : 'Terminal'}</div></div>
+      ${traceHit ? `
+        <div class="inspector-cell wide" style="background:var(--mint);">
+          <div class="inspector-k">Latest Trace Execution (Step ${esc(traceHit.step)})</div>
+          <div class="inspector-v">${esc(traceHit.details)} [branch: ${esc(traceHit.portTaken)}]</div>
+        </div>
+      ` : ''}
+    </div>`; }
+/* ---------- TRACE PLAYBACK ---------- */
+function renderPlaybackControls() {
+  const hasTrace = state.lastTrace.length > 0;
+  document.getElementById('pb-reset').disabled = !hasTrace;
+  document.getElementById('pb-prev').disabled = !hasTrace || state.playbackIndex <= 0;
+  document.getElementById('pb-play').disabled = !hasTrace;
+  document.getElementById('pb-next').disabled = !hasTrace || state.playbackIndex >= state.lastTrace.length - 1;
+  document.getElementById('pb-play').textContent = state.playbackTimer ? 'Pause' : 'Play';
+  const status = document.getElementById('playback-status');
+  if (!hasTrace) { status.textContent = 'Trace: idle'; } else if (state.playbackIndex < 0) { status.textContent = `Trace: full (${state.lastTrace.length} steps)`; } else { status.textContent = `Step ${state.playbackIndex + 1} / ${state.lastTrace.length}`; }
+}
+function stopPlayback() {
+  if (state.playbackTimer) {
+    clearInterval(state.playbackTimer);
+    state.playbackTimer = null; }
+}
+function playbackReset() {
+  stopPlayback();
+  state.playbackIndex = state.lastTrace.length > 0 ? 0 : -1;
+  renderFlowSvg();
+  renderPlaybackControls();
+  highlightTraceRow(); }
+function playbackStep(delta) {
+  stopPlayback();
+  if (state.lastTrace.length === 0) return;
+  if (state.playbackIndex < 0) state.playbackIndex = 0;
+  state.playbackIndex = Math.max(0, Math.min(state.lastTrace.length - 1, state.playbackIndex + delta));
+  renderFlowSvg();
+  renderPlaybackControls();
+  highlightTraceRow(); }
+function playbackToggle() {
+  if (state.lastTrace.length === 0) return;
+  if (state.playbackTimer) {
+    stopPlayback();
+    renderPlaybackControls();
+    return; }
+  if (state.playbackIndex < 0 || state.playbackIndex >= state.lastTrace.length - 1) { state.playbackIndex = 0; }
+  renderFlowSvg();
+  renderPlaybackControls();
+  highlightTraceRow();
+  state.playbackTimer = setInterval(() => {
+    if (state.playbackIndex >= state.lastTrace.length - 1) {
+      stopPlayback();
+      renderPlaybackControls();
+      return; }
+    state.playbackIndex += 1;
+    renderFlowSvg();
+    renderPlaybackControls();
+    highlightTraceRow(); }, 650); }
+function highlightTraceRow() {
+  document.querySelectorAll('#test-trace-body tr').forEach((tr, idx) => {
+    tr.classList.toggle('selected-row', state.playbackIndex === idx);
+  }); }
+function clearTrace() {
+  stopPlayback();
+  state.lastTrace = [];
+  state.lastResult = null;
+  state.playbackIndex = -1;
+  document.getElementById('test-result').innerHTML = '';
+  renderFlowSvg();
+  renderPlaybackControls();
+  renderInspector(); }
+/* ---------- 4-POINT SAFETY CHECKER ---------- */
+function renderCompileChecks(report) {
+  const el = document.getElementById('compile-checks');
+  const sum = document.getElementById('compile-summary');
+  if (!report) {
+    sum.textContent = 'UNCOMPILED';
+    sum.className = 'stamp';
+    el.innerHTML = '<div class="muted" style="padding:14px;">Run the 4-point check to inspect graph safety.</div>';
+    return; }
+  sum.textContent = report.valid
+    ? `VALID / ${report.summary.warnings} WARN`
+    : `BLOCKED / ${report.summary.errors} FAIL`;
+  sum.className = `stamp ${report.valid ? (report.summary.warnings ? 'warn' : 'ok') : 'fail'}`;
+  el.innerHTML = report.checks.map((c, idx) => {
+    const cls = c.status === 'PASS' ? 'ok' : c.status === 'WARN' ? 'warn' : 'fail';
+    const offend = (c.offendingNodeIds || []).length
+      ? `Nodes: ${c.offendingNodeIds.join(', ')}`
+      : 'No offending nodes';
+    return `<div class="check-cell ${esc(c.status)}">
+      <div class="check-index">
+        <span>CHECK 0${idx + 1}</span>
+        <span class="stamp ${cls}">${esc(c.status)}</span>
+      </div>
+      <div class="check-name">${esc(c.name)}</div>
+      <div class="check-msg">${esc(c.message)}</div>
+      <div class="check-offend">${esc(offend)}</div>
+    </div>`; }).join(''); }
+/* ---------- TEST FORM & PRESETS ---------- */
+function renderPresetStrip() {
+  const strip = document.getElementById('preset-strip');
+  const p = state.activePolicy;
+  const presets = p ? (SCENARIO_PRESETS[p.slug] || []) : [];
+  if (presets.length === 0) {
+    strip.style.display = 'none';
+    return; }
+  strip.style.display = 'flex';
+  strip.innerHTML = `<span class="mono muted" style="font-size:11px;text-transform:uppercase;margin-right:4px;">Presets:</span>` +
+    presets.map((pr, idx) =>
+      `<button type="button" class="btn sm" onclick="applyPreset(${idx})">${esc(pr.label)}</button>`
+    ).join(''); }
+function applyPreset(index) {
+  const p = state.activePolicy;
+  if (!p) return;
+  const pr = (SCENARIO_PRESETS[p.slug] || [])[index];
+  if (!pr) return;
+  Object.entries(pr.payload).forEach(([k, v]) => {
+    const el = document.querySelector(`#test-form [data-field="${CSS.escape(k)}"]`);
+    if (el) el.value = String(v); });
+  showBanner(`Loaded preset: ${pr.label}`, 'ok'); }
+function renderTestForm() {
+  const p = state.activePolicy;
+  const wrap = document.getElementById('test-form');
+  if (!p) { wrap.innerHTML = ''; return; }
+  const defaults = p.slug === 'treasury-aml-wire'
+    ? { amount_usd: 34500, kyc_tier: 'TIER_2', velocity_24h: 3, sanction_match: false, jurisdiction_risk: 'LOW' }
+    : p.slug === 'freight-parametric-claim'
+      ? { claim_usd: 8500, delay_hours: 15, sensor_verified: true, policy_active_days: 120, prior_claims: 1 }
+      : {};
+  wrap.innerHTML = p.fields.map((f) => {
+    const val = defaults[f.name];
+    if (f.type === 'boolean') {
+      return `<label class="field">
+        <span class="f-label">${esc(f.name)} <span class="f-type">[bool]</span></span>
+        <select data-field="${esc(f.name)}" data-type="boolean">
+          <option value="false" ${val === false ? 'selected' : ''}>false</option>
+          <option value="true" ${val === true ? 'selected' : ''}>true</option>
+        </select>
+      </label>`; }
+    if (f.type === 'enum') {
+      return `<label class="field">
+        <span class="f-label">${esc(f.name)} <span class="f-type">[enum]</span></span>
+        <select data-field="${esc(f.name)}" data-type="enum">
+          ${(f.enumValues || []).map((v) => `<option value="${esc(v)}" ${val === v ? 'selected' : ''}>${esc(v)}</option>`).join('')}
+        </select>
+      </label>`; }
+    return `<label class="field">
+      <span class="f-label">${esc(f.name)} <span class="f-type">[${esc(f.type)}]</span></span>
+      <input data-field="${esc(f.name)}" data-type="${esc(f.type)}" type="${f.type === 'number' ? 'number' : 'text'}" value="${esc(val ?? '')}" step="any">
+    </label>`; }).join(''); }
+function collectTestPayload() {
+  const payload = {};
+  document.querySelectorAll('#test-form [data-field]').forEach((el) => {
+    const key = el.dataset.field;
+    const type = el.dataset.type;
+    if (type === 'number') payload[key] = el.value === '' ? null : Number(el.value);
+    else if (type === 'boolean') payload[key] = el.value === 'true';
+    else payload[key] = el.value; });
+  return payload; }
+function renderNodeEditor() {
+  const p = state.activePolicy;
+  const wrap = document.getElementById('node-editor');
+  if (!p) { wrap.innerHTML = ''; return; }
+  const editable = p.nodes.filter((n) => n.type === 'condition');
+  if (editable.length === 0) {
+    wrap.innerHTML = '<p class="muted" style="padding:14px;">No single-condition nodes in this policy.</p>';
+    return; }
+  wrap.innerHTML = `<table>
+    <thead><tr><th>Rule Node</th><th>Condition</th><th>Value</th></tr></thead>
+    <tbody>
+      ${editable.map((n) => `<tr>
+        <td><strong>${esc(n.label)}</strong><div class="muted mono" style="font-size:11px;">${esc(n.id)}</div></td>
+        <td class="mono">${esc(n.config.field)} ${esc(n.config.operator)}</td>
+        <td><input style="width:108px;" data-node-id="${esc(n.id)}" value="${esc(String(n.config.value))}"></td>
+      </tr>`).join('')}
+    </tbody>
+  </table>`; }
+async function saveThresholdEdits() {
+  const p = state.activePolicy;
+  if (!p) return;
+  const updatedNodes = structuredClone(p.nodes);
+  document.querySelectorAll('#node-editor input[data-node-id]').forEach((input) => {
+    const node = updatedNodes.find((n) => n.id === input.dataset.nodeId);
+    if (!node) return;
+    const fieldDef = p.fields.find((f) => f.name === node.config.field);
+    if (fieldDef?.type === 'number') node.config.value = Number(input.value);
+    else if (fieldDef?.type === 'boolean') node.config.value = input.value === 'true';
+    else node.config.value = input.value; });
+  const res = await api(`/api/policies/${encodeURIComponent(p.slug)}`, { method: 'PUT', body: JSON.stringify({ nodes: updatedNodes }) });
+  if (!res.ok) return showBanner(`HTTP ${res.status}: ${res.data.message}`, 'fail');
+  state.activePolicy = res.data.policy;
+  state.lastCompile = res.data.report;
+  state.lastTrace = [];
+  state.playbackIndex = -1;
+  renderPolicy();
+  showBanner('Draft thresholds saved and recompiled.', 'ok');
+}
+async function runCompile() {
+  if (!state.activePolicy) return;
+  const res = await api(`/api/policies/${encodeURIComponent(state.activePolicy.slug)}/compile`, { method: 'POST', body: '{}' });
+  if (!res.ok) return showBanner(res.data.message, 'fail');
+  state.lastCompile = res.data.report;
+  renderCompileChecks(res.data.report);
+  renderFlowSvg();
+  showBanner(
+    res.data.report.valid ? '4-Point Check passed.' : '4-Point Check detected blocking errors.',
+    res.data.report.valid ? 'ok' : 'fail'
+  ); }
+async function publishPolicy() {
+  if (!state.activePolicy) return;
+  const res = await api(`/api/policies/${encodeURIComponent(state.activePolicy.slug)}/publish`, { method: 'POST', body: JSON.stringify({ notes: 'Published from RuleCanvas editorial workbench' }) });
+  if (!res.ok) return showBanner(`HTTP ${res.status}: ${res.data.message}`, 'fail');
+  showBanner(`Published v${res.data.activeVersion} (SHA-256 ${res.data.activeHash.slice(0, 12)}…)`, 'ok');
+  await selectPolicy(state.activePolicy.slug); }
+function renderTestResult(data, ok, status) {
+  const box = document.getElementById('test-result');
+  if (!ok) {
+    box.innerHTML = `<div class="receipt"><div class="receipt-head"><span class="stamp fail">HTTP ${esc(status)}</span><span class="mono">${esc(data.message)}</span></div></div>`;
+    return; }
+  const cls = data.decisionStatus === 'BLOCKED' ? 'fail' : data.decisionStatus === 'ESCALATED' ? 'warn' : 'ok';
+  const versionLabel = typeof data.version === 'number'
+    ? `${data.mode || 'live'} v${data.version}`
+    : data.version;
+  const rows = (data.trace || []).map((t) => `
+    <tr>
+      <td class="num">${esc(t.step)}</td>
+      <td><strong>${esc(t.label)}</strong></td>
+      <td class="mono">${esc(t.portTaken.toUpperCase())}</td>
+      <td class="mono">${esc(t.details)}</td>
+    </tr>`).join('');
+  box.innerHTML = `
+    <div class="receipt">
+      <div class="receipt-head">
+        <div class="receipt-outcome">${esc(data.outcome)}</div>
+        <div class="row">
+          <span class="stamp ${cls}">${esc(data.decisionStatus)}</span>
+          <span class="stamp">${esc(versionLabel)}</span>
+          <button type="button" class="btn sm" onclick="copyLastResult()">Copy JSON</button>
+        </div>
+      </div>
+      <div class="receipt-meta">
+        <span>${esc(data.summary || '')}</span>
+        <span>HASH: ${esc((data.policyHash || '').slice(0, 16))}…</span>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>#</th><th>Node</th><th>Branch</th><th>Evaluation Detail</th></tr></thead>
+          <tbody id="test-trace-body">${rows}</tbody>
+        </table>
+      </div>
+    </div>`; }
+function copyLastResult() {
+  if (!state.lastResult) return;
+  copyText(JSON.stringify(state.lastResult, null, 2), 'Decision receipt JSON copied.');
+}
+async function runDraftTest() {
+  if (!state.activePolicy) return;
+  stopPlayback();
+  const res = await api(`/api/policies/${encodeURIComponent(state.activePolicy.slug)}/test`, { method: 'POST', body: JSON.stringify({ input: collectTestPayload() }) });
+  state.lastResult = res.ok ? res.data : null;
+  state.lastTrace = res.ok ? (res.data.trace || []) : [];
+  state.playbackIndex = -1;
+  renderFlowSvg();
+  renderPlaybackControls();
+  renderInspector();
+  renderTestResult(res.data, res.ok, res.status); }
+async function runLiveEvaluate() {
+  if (!state.activePolicy) return;
+  stopPlayback();
+  const headers = state.jwt ? { Authorization: `Bearer ${state.jwt}` } : {};
+  const res = await api(`/api/evaluate/${encodeURIComponent(state.activePolicy.slug)}`, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({ input: collectTestPayload() })
+  });
+  state.lastResult = res.ok ? res.data : null;
+  state.lastTrace = res.ok ? (res.data.trace || []) : [];
+  state.playbackIndex = -1;
+  renderFlowSvg();
+  renderPlaybackControls();
+  renderInspector();
+  renderTestResult(res.data, res.ok, res.status);
+  if (res.ok) showBanner(`Live JWT evaluation persisted (run ${res.data.runId.slice(-6)}).`, 'ok');
+  else showBanner(`HTTP ${res.status}: ${res.data.message}`, 'fail');
+}
+/* ---------- DRIFT LAB ---------- */
+function refreshDriftSelectors() {
+  const b = document.getElementById('drift-base');
+  const c = document.getElementById('drift-cand');
+  const vers = state.activeVersions.map((v) => v.versionNumber);
+  const opts = vers.map((v) => `<option value="${v}">Published v${v}</option>`).join('') +
+    '<option value="draft">Current Draft</option>';
+  b.innerHTML = opts;
+  c.innerHTML = opts;
+  if (vers.length > 0) b.value = String(vers[vers.length - 1]);
+  c.value = 'draft'; }
+async function runDrift() {
+  if (!state.activePolicy) return;
+  const baseline = document.getElementById('drift-base').value;
+  const candidate = document.getElementById('drift-cand').value;
+  const res = await api(`/api/policies/${encodeURIComponent(state.activePolicy.slug)}/drift`, {
+    method: 'POST',
+    body: JSON.stringify({ baseline, candidate })
+  });
+  if (!res.ok) return showBanner(res.data.message, 'fail');
+  state.driftData = res.data;
+  renderDriftSummary();
+  renderDriftTable();
+  document.getElementById('drift-diff-panel').style.display = 'none';
+}
+function setDriftFilter(filter) {
+  state.driftFilter = filter;
+  document.querySelectorAll('[data-dfilter]').forEach((btn) => {
+    btn.classList.toggle('active-chip', btn.dataset.dfilter === filter);
+  });
+  renderDriftTable(); }
+function renderDriftSummary() {
+  const d = state.driftData;
+  if (!d) return;
+  document.getElementById('drift-stats').innerHTML = `
+    <div class="stat-cell"><div class="stat-label">Replayed</div><div class="stat-val">${esc(d.totalReplayed)}</div></div>
+    <div class="stat-cell"><div class="stat-label">Unchanged</div><div class="stat-val mint">${esc(d.unchangedCount)}</div></div>
+    <div class="stat-cell"><div class="stat-label">Flipped</div><div class="stat-val amber">${esc(d.flippedCount)}</div></div>
+    <div class="stat-cell"><div class="stat-label">Flip Rate</div><div class="stat-val">${esc(d.flipRatePercent)}%</div></div>`;
+  const frame = document.getElementById('drift-ratio-frame');
+  const bar = document.getElementById('drift-ratio-bar');
+  const total = Math.max(1, d.totalReplayed);
+  const samePct = ((d.unchangedCount / total) * 100).toFixed(1);
+  const flipPct = ((d.flippedCount / total) * 100).toFixed(1);
+  const errPct = ((d.errorCount / total) * 100).toFixed(1);
+  frame.style.display = 'block';
+  document.getElementById('drift-ratio-label').textContent = `${d.baseline} -> ${d.candidate}`;
+  bar.innerHTML = `
+    <div class="drift-seg-same" style="width:${samePct}%" title="Unchanged ${samePct}%"></div>
+    <div class="drift-seg-flip" style="width:${flipPct}%" title="Flipped ${flipPct}%"></div>
+    <div class="drift-seg-err" style="width:${errPct}%" title="Error ${errPct}%"></div>`;
+  document.getElementById('drift-matrix').innerHTML = d.transitionMatrix.length
+    ? `<table><thead><tr><th>From</th><th>To</th><th>Count</th></tr></thead><tbody>${
+        d.transitionMatrix.map((t) =>
+          `<tr><td class="mono">${esc(t.from)}</td><td class="mono">${esc(t.to)}</td><td class="num"><strong>${esc(t.count)}</strong></td></tr>`
+        ).join('')
+      }</tbody></table>`
+    : '<p class="muted" style="padding:14px;">Zero outcome flips between selected snapshots.</p>';
+}
+function renderDriftTable() {
+  const d = state.driftData;
+  const tbody = document.querySelector('#drift-table tbody');
+  if (!d) return;
+  const filtered = (d.cases || []).map((cs, idx) => ({ cs, idx })).filter(({ cs }) => {
+    if (state.driftFilter === 'FLIPPED') return cs.flipped;
+    if (state.driftFilter === 'SAME') return !cs.flipped;
+    return true; });
+  if (filtered.length === 0) {
+    tbody.innerHTML = '<tr><td colspan="5" class="muted">No cases match this filter.</td></tr>';
+    return; }
+  tbody.innerHTML = filtered.map(({ cs, idx }) => {
+    const shortInput = Object.entries(cs.inputPayload || {})
+      .map(([k, v]) => `${k}=${v}`).slice(0, 3).join(', ');
+    const div = cs.firstDivergence
+      ? `Step ${cs.firstDivergence.step}: ${cs.firstDivergence.baselineNode}`
+      : '--';
+    return `<tr class="clickable" onclick="showDriftDiff(${idx})">
+      <td class="mono">${esc(shortInput)}</td>
+      <td class="mono">${esc(cs.baselineOutcome)}</td>
+      <td class="mono">${esc(cs.candidateOutcome)}</td>
+      <td><span class="stamp ${cs.flipped ? 'warn' : 'ok'}">${cs.flipped ? 'FLIPPED' : 'SAME'}</span></td>
+      <td class="muted mono">${esc(div)}</td>
+    </tr>`; }).join(''); }
+function showDriftDiff(idx) {
+  const cs = (state.driftData?.cases || [])[idx];
+  if (!cs) return;
+  const divStep = cs.firstDivergence?.step || -1;
+  const renderTrace = (title, trace) => `
+    <div>
+      <div class="mono upper" style="font-size:11px;font-weight:700;margin-bottom:6px;">${esc(title)} (${(trace || []).length} steps)</div>
+      <div class="table-wrap" style="border:1px solid var(--ink);">
+        <table>
+          <thead><tr><th>#</th><th>Node</th><th>Branch</th><th>Detail</th></tr></thead>
+          <tbody>${
+            (trace || []).map((t) => `<tr class="${t.step === divStep ? 'diverged' : ''}">
+              <td class="num">${esc(t.step)}</td>
+              <td>${esc(t.label)}</td>
+              <td class="mono">${esc(t.portTaken)}</td>
+              <td class="mono">${esc(t.details)}</td>
+            </tr>`).join('')
+          }</tbody>
+        </table>
+      </div>
+    </div>`;
+  document.getElementById('drift-diff-title').textContent = `Trace Diff — ${cs.baselineOutcome} -> ${cs.candidateOutcome}`;
+  document.getElementById('drift-diff-payload').textContent = `Payload: ${JSON.stringify(cs.inputPayload)}`;
+  document.getElementById('drift-diff-body').innerHTML =
+    renderTrace('Baseline Trace', cs.baselineTrace) + renderTrace('Candidate Trace', cs.candidateTrace);
+  document.getElementById('drift-diff-panel').style.display = 'block';
+}
+/* ---------- RUNS & REVIEW ---------- */
+async function loadRuns() {
+  const filter = document.getElementById('runs-filter').value;
+  let url = '/api/runs';
+  if (filter === 'PENDING') url += '?reviewStatus=PENDING';
+  else if (filter) url += `?status=${encodeURIComponent(filter)}`;
+  const res = await api(url);
+  if (!res.ok) return showBanner(res.data.message, 'fail');
+  state.runs = res.data.runs || [];
+  renderRunsStats();
+  renderRunsTable(); }
+function renderRunsStats() {
+  const runs = state.runs;
+  const pending = runs.filter((r) => r.reviewStatus === 'PENDING').length;
+  const approved = runs.filter((r) => r.decisionStatus === 'APPROVED').length;
+  const escalated = runs.filter((r) => r.decisionStatus === 'ESCALATED').length;
+  const blocked = runs.filter((r) => r.decisionStatus === 'BLOCKED').length;
+  document.getElementById('runs-stats').innerHTML = `
+    <div class="stat-cell"><div class="stat-label">Loaded</div><div class="stat-val">${runs.length}</div></div>
+    <div class="stat-cell"><div class="stat-label">Pending</div><div class="stat-val amber">${pending}</div></div>
+    <div class="stat-cell"><div class="stat-label">Approved</div><div class="stat-val mint">${approved}</div></div>
+    <div class="stat-cell"><div class="stat-label">Escalated</div><div class="stat-val amber">${escalated}</div></div>
+    <div class="stat-cell"><div class="stat-label">Blocked</div><div class="stat-val red">${blocked}</div></div>`;
+}
+function renderRunsTable() {
+  const tbody = document.getElementById('runs-tbody');
+  if (state.runs.length === 0) {
+    tbody.innerHTML = '<tr><td colspan="6" class="muted">No receipts found for this filter.</td></tr>';
+    return; }
+  tbody.innerHTML = state.runs.map((r) => {
+    const revCls = r.reviewStatus === 'PENDING' ? 'warn'
+      : r.reviewStatus === 'APPROVED' ? 'ok'
+        : r.reviewStatus === 'REJECTED' ? 'fail' : '';
+    const statusCls = r.decisionStatus === 'BLOCKED' ? 'fail'
+      : r.decisionStatus === 'ESCALATED' ? 'warn' : 'ok';
+    const actions = r.reviewStatus === 'PENDING'
+      ? `<button type="button" class="btn sm ok" onclick="adjudicate('${esc(r._id)}','APPROVED')">Approve</button>
+         <button type="button" class="btn sm danger" onclick="adjudicate('${esc(r._id)}','REJECTED')">Reject</button>`
+      : `<span class="mono muted">${esc(r.reviewedBy || '--')}</span>`;
+    const isExp = state.expandedRunId === r._id;
+    let html = `<tr>
+      <td><strong>${esc(r.slug)}</strong><div class="muted mono">v${esc(r.policyVersion)}</div></td>
+      <td><span class="stamp ${statusCls}">${esc(r.outcome)}</span><div class="muted mono" style="margin-top:3px;">${esc(r.decisionStatus)}</div></td>
+      <td class="mono">${esc(r.mode)}</td>
+      <td class="mono" style="max-width:280px;word-break:break-word;">
+        ${esc(JSON.stringify(r.inputPayload))}
+        <div style="margin-top:4px;"><button type="button" class="btn sm" onclick="toggleRunTrace('${esc(r._id)}')">${isExp ? 'Hide Trace' : 'View Trace'}</button></div>
+      </td>
+      <td><span class="stamp ${revCls}">${esc(r.reviewStatus)}</span></td>
+      <td><div class="row" style="flex-wrap:nowrap;">${actions}</div></td>
+    </tr>`;
+    if (isExp) {
+      const traceRows = (r.trace || []).map((t) =>
+        `<tr><td class="num">${esc(t.step)}</td><td>${esc(t.label)}</td><td class="mono">${esc(t.portTaken)}</td><td class="mono">${esc(t.details)}</td></tr>`
+      ).join('');
+      html += `<tr class="trace-expand"><td colspan="6">
+        <div class="mono upper" style="font-size:11px;font-weight:700;margin-bottom:6px;">Stored Trace — Hash ${esc((r.policyHash || '').slice(0, 20))}…</div>
+        <div style="border:1px solid var(--ink);background:var(--white);">
+          <table><thead><tr><th>#</th><th>Node</th><th>Branch</th><th>Detail</th></tr></thead><tbody>${traceRows}</tbody></table>
+        </div>
+      </td></tr>`; }
+    return html; }).join(''); }
+function toggleRunTrace(id) {
+  state.expandedRunId = state.expandedRunId === id ? null : id;
+  renderRunsTable(); }
+async function adjudicate(id, decision) {
+  const res = await api(`/api/runs/${encodeURIComponent(id)}/review`, {
+    method: 'PUT',
+    body: JSON.stringify({ decision, note: `Marked ${decision} via RuleCanvas console` })
+  });
+  if (!res.ok) return showBanner(`HTTP ${res.status}: ${res.data.message}`, 'fail');
+  showBanner(res.data.message, 'ok');
+  await loadRuns(); }
+/* ---------- POLICIES CRUD ---------- */
+function updateCrudStats() {
+  const val = document.getElementById('crud-json').value;
+  const lines = val ? val.split('\n').length : 0;
+  document.getElementById('crud-stats').textContent = `${lines} lines / ${val.length} chars`;
+}
+function loadStarterJson() {
+  const sample = {
+    name: 'Loan Eligibility Check',
+    slug: 'loan-eligibility-demo',
+    description: 'Minimal 4-node demo policy',
+    fields: [
+      { name: 'credit_score', type: 'number', required: true },
+      { name: 'income_inr', type: 'number', required: true }
+    ],
+    nodes: [
+      { id: 'start', type: 'start', label: 'Start', position: { x: 20, y: 120 }, config: {} },
+      { id: 'n_score', type: 'condition', label: 'Score >= 700?', position: { x: 240, y: 120 }, config: { field: 'credit_score', operator: 'gte', value: 700 } },
+      { id: 'out_ok', type: 'outcome', label: 'Approve Loan', position: { x: 490, y: 60 }, config: { outcomeCode: 'APPROVE', decisionStatus: 'APPROVED', requiresReview: false } },
+      { id: 'out_rev', type: 'outcome', label: 'Manual Review', position: { x: 490, y: 180 }, config: { outcomeCode: 'REVIEW', decisionStatus: 'ESCALATED', requiresReview: true } }
+    ],
+    edges: [
+      { id: 'e1', source: 'start', target: 'n_score', port: 'next' },
+      { id: 'e2', source: 'n_score', target: 'out_ok', port: 'true' },
+      { id: 'e3', source: 'n_score', target: 'out_rev', port: 'false' }
+    ]
+  };
+  document.getElementById('crud-json').value = JSON.stringify(sample, null, 2);
+  updateCrudStats(); }
+function loadActiveIntoCrud() {
+  if (!state.activePolicy) return;
+  const { name, slug, description, fields, nodes, edges } = state.activePolicy;
+  document.getElementById('crud-json').value = JSON.stringify({ name, slug, description, fields, nodes, edges }, null, 2);
+  updateCrudStats(); }
+function formatCrudJson() {
+  try {
+    const parsed = JSON.parse(document.getElementById('crud-json').value);
+    document.getElementById('crud-json').value = JSON.stringify(parsed, null, 2);
+    updateCrudStats(); } catch (err) {
+    document.getElementById('crud-out').textContent = `JSON error: ${err.message}`;
+  }
+}
+function validateCrudJson() {
+  try {
+    const parsed = JSON.parse(document.getElementById('crud-json').value);
+    const missing = ['name', 'slug', 'fields', 'nodes', 'edges'].filter((k) => !(k in parsed));
+    document.getElementById('crud-out').textContent = missing.length
+      ? `Missing required key(s): ${missing.join(', ')}`
+      : `Valid JSON syntax. ${parsed.fields.length} field(s), ${parsed.nodes.length} node(s), ${parsed.edges.length} edge(s).`;
+  } catch (err) {
+    document.getElementById('crud-out').textContent = `JSON syntax error: ${err.message}`;
+  }
+}
+async function createPolicyFromJson() {
+  try {
+    const body = JSON.parse(document.getElementById('crud-json').value);
+    const res = await api('/api/policies', { method: 'POST', body: JSON.stringify(body) });
+    document.getElementById('crud-out').textContent = `HTTP ${res.status}\n` + JSON.stringify(res.data, null, 2);
+    if (res.ok) {
+      showBanner(`Created policy "${body.slug}".`, 'ok');
+      await loadPolicies(body.slug); } else { showBanner(`HTTP ${res.status}: ${res.data.message}`, 'fail'); }
+  } catch (err) {
+    document.getElementById('crud-out').textContent = `JSON error: ${err.message}`;
+  }
+}
+async function updatePolicyFromJson() {
+  if (!state.activePolicy) return;
+  try {
+    const body = JSON.parse(document.getElementById('crud-json').value);
+    const res = await api(`/api/policies/${encodeURIComponent(state.activePolicy.slug)}`, { method: 'PUT', body: JSON.stringify(body) });
+    document.getElementById('crud-out').textContent = `HTTP ${res.status}\n` + JSON.stringify(res.data, null, 2);
+    if (res.ok) {
+      showBanner('Policy updated.', 'ok');
+      await loadPolicies(state.activePolicy.slug); } else { showBanner(`HTTP ${res.status}: ${res.data.message}`, 'fail'); }
+  } catch (err) {
+    document.getElementById('crud-out').textContent = `JSON error: ${err.message}`;
+  }
+}
+async function deleteSelectedPolicy() {
+  if (!state.activePolicy) return;
+  const slug = state.activePolicy.slug;
+  const res = await api(`/api/policies/${encodeURIComponent(slug)}`, { method: 'DELETE' });
+  document.getElementById('crud-out').textContent = `HTTP ${res.status}\n` + JSON.stringify(res.data, null, 2);
+  if (res.ok) {
+    showBanner(`Deleted policy "${slug}".`, 'ok');
+    await loadPolicies(); } else { showBanner(`HTTP ${res.status}: ${res.data.message}`, 'fail'); }
+}
+/* ---------- AUTH & LAB CHECK ---------- */
+function logLab(res) {
+  document.getElementById('lab-out').textContent = `HTTP ${res.status}\n` + JSON.stringify(res.data, null, 2);
+}
+function quickLogin(username, password) {
+  document.getElementById('auth-user').value = username;
+  document.getElementById('auth-pass').value = password;
+  doLogin(); }
+async function doLogin() {
+  const username = document.getElementById('auth-user').value;
+  const password = document.getElementById('auth-pass').value;
+  const res = await api('/api/auth/login', {
+    method: 'POST',
+    body: JSON.stringify({ username, password })
+  });
+  logLab(res);
+  if (!res.ok) return showBanner(res.data.message || 'Login failed.', 'fail');
+  state.user = res.data.user;
+  state.sessionVisits = res.data.session.visits;
+  state.jwt = res.data.token;
+  sessionStorage.setItem('rc_jwt', state.jwt);
+  updateAuthUI();
+  showBanner(`Authenticated as ${state.user.username} (${state.user.role}).`, 'ok');
+}
+async function doRegister() {
+  const username = document.getElementById('auth-user').value;
+  const password = document.getElementById('auth-pass').value;
+  const res = await api('/api/auth/register', {
+    method: 'POST',
+    body: JSON.stringify({ username, password })
+  });
+  logLab(res);
+  showBanner(
+    res.ok ? 'Registered new account with role "user".' : res.data.message,
+    res.ok ? 'ok' : 'fail'
+  ); }
+async function checkSession() {
+  const res = await api('/api/auth/me');
+  logLab(res);
+  if (res.ok) {
+    state.user = res.data.user;
+    state.sessionVisits = res.data.session.visits;
+    updateAuthUI(); }
+}
+async function mintJwt() {
+  const res = await api('/api/auth/token', { method: 'POST', body: '{}' });
+  logLab(res);
+  if (res.ok) {
+    state.jwt = res.data.token;
+    sessionStorage.setItem('rc_jwt', state.jwt);
+    updateAuthUI();
+    showBanner('Fresh Bearer JWT minted.', 'ok'); }
+}
+async function checkJwt() {
+  const headers = state.jwt ? { Authorization: `Bearer ${state.jwt}` } : {};
+  const res = await api('/api/auth/token-check', { headers });
+  logLab(res); }
+async function doLogout() {
+  const res = await api('/api/auth/logout', { method: 'POST' });
+  logLab(res);
+  state.user = null;
+  state.sessionVisits = 0;
+  state.jwt = '';
+  sessionStorage.removeItem('rc_jwt');
+  updateAuthUI();
+  showBanner('Session destroyed and JWT cleared.', 'ok');
+}
+async function hitLab(path) {
+  const res = await api(path);
+  logLab(res); }
+async function testBadValidation() {
+  const res = await api('/api/auth/register', {
+    method: 'POST',
+    body: JSON.stringify({ username: 'a', password: '12' })
+  });
+  logLab(res); }
+init();
+</script>
+</body>
+</html>
