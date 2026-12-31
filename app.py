@@ -194,7 +194,8 @@ def delete_policy(slug: str, _: dict = Depends(require_admin)):
 @app.post("/api/policies/{slug}/compile")
 async def compile_policy(slug: str, req: Request):
     p, body = get_pol(slug), await read_json(req)
-    g = {"slug": p["slug"], "fields": body.get("fields") or p["fields"], "nodes": body.get("nodes") or p["nodes"], "edges": body.get("edges") or p["edges"]}
+    pick = lambda key: body[key] if key in body and body[key] is not None else p[key]
+    g = {"slug": p["slug"], "fields": pick("fields"), "nodes": pick("nodes"), "edges": pick("edges")}
     rep = compile_policy_graph(g)
     if not any(k in body for k in ("fields", "nodes", "edges")): policies_col.update_one({"_id": p["_id"]}, {"$set": {"lastCompileReport": rep}})
     return {"report": rep, "draftHash": compute_policy_hash(g)}
@@ -225,7 +226,10 @@ async def drift(slug: str, req: Request):
     p, body = get_pol(slug), await read_json(req)
     def resolve(ref):
         if ref == "draft": return ("Current Draft", snap_of(p))
-        v = versions_col.find_one({"policyId": p["_id"], "versionNumber": int(ref)})
+        if isinstance(ref, bool) or ref is None: return None
+        try: ver_num = int(ref)
+        except (TypeError, ValueError): return None
+        v = versions_col.find_one({"policyId": p["_id"], "versionNumber": ver_num})
         return (f"v{v['versionNumber']}", snap_of(v)) if v else None
     b, c = resolve(body.get("baseline", p["activeVersion"])), resolve(body.get("candidate", "draft"))
     if not b or not c: raise HTTPException(404, "Requested policy version not found.")
